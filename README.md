@@ -1,0 +1,1 @@
+# diagnosticoescolatotalurecaieiras2026
