@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Escola Total - Diagnóstico Super BI</title>
+    <!-- Firebase SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+        }
+        body {
+            background: #f0f4f8;
+            padding: 2rem;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        h1 {
+            color: #1e3a5f;
+            margin-bottom: 0.5rem;
+        }
+        .sub {
+            color: #2c5282;
+            margin-bottom: 2rem;
+            border-left: 4px solid #2b6cb0;
+            padding-left: 1rem;
+        }
+        .select-card {
+            background: white;
+            border-radius: 24px;
+            padding: 1.5rem;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+            margin-bottom: 2rem;
+        }
+        select {
+            width: 100%;
+            padding: 12px 16px;
+            font-size: 1rem;
+            border: 1px solid #cbd5e0;
+            border-radius: 32px;
+            background: white;
+            cursor: pointer;
+        }
+        .diagnostico-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+            gap: 1.5rem;
+            margin-top: 1rem;
+        }
+        .card {
+            background: white;
+            border-radius: 28px;
+            padding: 1.2rem 1.5rem;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.05);
+            transition: all 0.2s;
+            border-left: 8px solid #ccc;
+        }
+        .card.verde { border-left-color: #2e7d32; background: #f1f8e9; }
+        .card.amarelo { border-left-color: #f9a825; background: #fff8e1; }
+        .card.vermelho { border-left-color: #c62828; background: #ffebee; }
+        .card h3 {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 12px;
+            font-size: 1.25rem;
+        }
+        .status-badge {
+            font-size: 0.7rem;
+            padding: 4px 10px;
+            border-radius: 40px;
+            background: #e2e8f0;
+            color: #1e293b;
+        }
+        .valor-atual {
+            font-weight: bold;
+            font-size: 1.1rem;
+            margin: 8px 0;
+        }
+        .nota {
+            font-family: monospace;
+            background: #edf2f7;
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 20px;
+            margin: 6px 0;
+        }
+        .projecao {
+            background: #e6f7ff;
+            padding: 8px 12px;
+            border-radius: 20px;
+            margin: 10px 0;
+            font-size: 0.85rem;
+        }
+        .sugestao {
+            margin-top: 12px;
+            padding-top: 8px;
+            border-top: 1px solid #ddd;
+            font-size: 0.85rem;
+            color: #1e293b;
+        }
+        footer {
+            margin-top: 2rem;
+            text-align: center;
+            color: #4a5568;
+            font-size: 0.8rem;
+        }
+        .loader {
+            text-align: center;
+            padding: 2rem;
+        }
+        .mock-note {
+            background: #fef9e6;
+            border-radius: 20px;
+            padding: 12px;
+            margin-bottom: 20px;
+            font-size: 0.9rem;
+        }
+        button {
+            background: #1e3a5f;
+            color: white;
+            border: none;
+            border-radius: 40px;
+            padding: 8px 16px;
+            margin-top: 12px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>📊 Diagnóstico Escola Total – Super BI</h1>
+    <div class="sub">Monitoramento semanal | Projeção para próxima semana | Metas por indicador</div>
+
+    <!-- Firebase config (SUBSTITUA PELOS DADOS DO SEU PROJETO) -->
+    <div id="firebase-config-placeholder" style="display: none;"></div>
+
+    <div class="select-card">
+        <label for="escolaSelect">🏫 Selecione a escola:</label>
+        <select id="escolaSelect">
+            <option value="">-- Carregando escolas --</option>
+        </select>
+        <div style="margin-top: 12px;">
+            <button id="btnRecarregar">🔄 Recarregar escolas</button>
+        </div>
+    </div>
+
+    <div id="diagnosticoContainer" class="diagnostico-grid">
+        <div class="loader">⏳ Aguardando seleção...</div>
+    </div>
+    <footer>
+        Baseado no modelo Super BI (SEDUC-SP). Projeção: 20% da distância até a meta por semana.<br>
+        Os indicadores SARESP (anual) e Ajuste Desigualdades (contextual) não têm projeção semanal.
+    </footer>
+</div>
+
+<script>
+    // ======================== CONFIGURAÇÃO DO FIREBASE ========================
+    // 🔥 COLOQUE AQUI AS CREDENCIAIS DO SEU PROJETO FIREBASE
+    const firebaseConfig = {
+        apiKey: "SUA_API_KEY",
+        authDomain: "SEU_PROJETO.firebaseapp.com",
+        projectId: "SEU_PROJECT_ID",
+        storageBucket: "SEU_BUCKET.appspot.com",
+        messagingSenderId: "SEU_SENDER_ID",
+        appId: "SEU_APP_ID"
+    };
+
+    // Se quiser usar DADOS MOCK (sem Firebase), altere a variável abaixo para true
+    const USAR_MOCK = false;  // <-- mude para true para testar sem Firebase
+
+    let db = null;
+    let inicializado = false;
+
+    if (!USAR_MOCK) {
+        try {
+            firebase.initializeApp(firebaseConfig);
+            db = firebase.firestore();
+            inicializado = true;
+            console.log("Firebase inicializado com sucesso.");
+        } catch (err) {
+            console.warn("Erro ao inicializar Firebase:", err);
+            document.getElementById("diagnosticoContainer").innerHTML = `<div class="mock-note" style="color:red;">⚠️ Erro de conexão com Firebase. Configure as credenciais ou ative USAR_MOCK = true no código.</div>`;
+        }
+    }
+
+    // ======================== CONSTANTES E METAS ========================
+    const PESOS = {
+        alunoPresente: 1.5,
+        professorPresente: 1.0,
+        plataformas: 1.5,
+        formacao: 2.0,
+        apoioPresencial: 1.0,
+        saresp: 2.0,
+        sarespEquidade: 1.0,
+        ajuste: 1.0      // bônus aditivo (0 a 1)
+    };
+
+    // Tabela de conversão Multiplica SP
+    function converteMultiplica(percentualCombinado) {
+        if (percentualCombinado < 0.1) return 0;
+        if (percentualCombinado < 0.22) return 0.20;
+        if (percentualCombinado < 0.35) return 0.44;
+        if (percentualCombinado < 0.41) return 0.70;
+        if (percentualCombinado < 0.50) return 0.82;
+        return 1.0;
+    }
+
+    // ----- ALUNO PRESENTE (IFA) -----
+    function notaAlunoPresente(ifa, referenciaEscola = 0.92) {
+        if (ifa < 0.7) return 0;
+        if (ifa >= referenciaEscola) return 1.5;
+        const pos = Math.pow((ifa - 0.7) / (referenciaEscola - 0.7), 1.1);
+        return Math.min(1.5, pos * 1.5);
+    }
+
+    // ----- PROFESSOR PRESENTE (% aulas titular) -----
+    function notaProfessorPresente(pct) {
+        if (pct < 0.8) return 0;
+        if (pct >= 1.0) return 1.0;
+        const pos = Math.pow((pct - 0.8) / 0.2, 1.2);
+        return pos * 1.0;
+    }
+
+    // ----- PLATAFORMAS (score percentual 0..1) -----
+    function notaPlataformas(percentualScore) {
+        // percentualScore é o desempenho médio em relação às metas (0 a 1)
+        return Math.min(1.5, percentualScore * 1.5);
+    }
+
+    // ----- FORMAÇÃO (PDA + Multiplica) -----
+    function notaFormacao(pdaEntregue, multiplicaInscritos, multiplicaTempo) {
+        const multiplicaCombinado = 0.3 * multiplicaInscritos + 0.7 * multiplicaTempo;
+        const multiplicaNota = converteMultiplica(multiplicaCombinado);
+        const media = (pdaEntregue + multiplicaNota) / 2;
+        return media * 2.0;   // peso 2
+    }
+
+    // ----- APOIO PRESENCIAL (apoios por gestor) -----
+    function notaApoioPresencial(apoiosTotais, numGestores, metaApoiosPorGestor = 3) {
+        if (numGestores === 0) return 0;
+        const porGestor = apoiosTotais / numGestores;
+        const raw = porGestor / metaApoiosPorGestor;
+        return Math.min(1.0, raw);
+    }
+
+    // ----- SARESP (nota interna 0-10) -----
+    function notaSARESP(notaInterna) {
+        return Math.min(2.0, notaInterna * 0.2);
+    }
+
+    // ----- SARESP EQUIDADE (% abaixo básico, ciclo) -----
+    function notaEquidade(percentualAbaixoBasico, ciclo) {
+        let limite, meta;
+        if (ciclo === '5ano') {  // Fundamental I
+            limite = 0.50;
+            meta = 0.10;
+        } else { // 9ano ou padrão
+            limite = 0.30;
+            meta = 0.15;
+        }
+        if (percentualAbaixoBasico <= meta) return 1.0;
+        if (percentualAbaixoBasico >= limite) return 0;
+        return (limite - percentualAbaixoBasico) / (limite - meta);
+    }
+
+    // ======================== PROJEÇÃO SEMANAL (20% da distância) ========================
+    function projetarValor(atual, meta) {
+        const delta = (meta - atual) * 0.2;
+        let novo = atual + delta;
+        if (meta > atual) return Math.min(meta, novo);
+        return Math.max(meta, novo);
+    }
+
+    // ======================== SUGESTÕES POR INDICADOR + STATUS ========================
+    const sugestoesMap = {
+        alunoPresente: {
+            vermelho: "🔴 Busca ativa imediata: equipe gestora visita famílias, aciona Conselho Tutelar em casos de evasão.",
+            amarelo: "🟡 Campanha ‘Frequência Vale Nota’ — premiar turmas com maior presença; ligar para faltosos recorrentes.",
+            verde: "🟢 Manter monitoramento semanal e celebrar as turmas com IFA acima da referência."
+        },
+        professorPresente: {
+            vermelho: "🔴 Substituir faltas crônicas imediatamente; conversar individualmente; ofertar acolhimento psicológico.",
+            amarelo: "🟡 Acompanhamento diário da chamada; criar banco de professores substitutos treinados; planejamento semanal.",
+            verde: "🟢 Manter rotina; compartilhar práticas de alta frequência com outras disciplinas."
+        },
+        plataformas: {
+            vermelho: "🔴 Liberar laboratório obrigatório 2h/semana; treinar alunos no login; usar painel para identificar não acessos.",
+            amarelo: "🟡 Meta semanal de minutos por turma; desafios interativos entre salas; monitorar via SEDUC.",
+            verde: "🟢 Integrar plataformas ao plano de aula; reconhecer alunos destaque semanalmente."
+        },
+        formacao: {
+            vermelho: "🔴 Inscrição compulsória no Multiplica SP; coordenador acompanha individualmente; reduzir tarefas administrativas.",
+            amarelo: "🟡 Grupo de lembrete no WhatsApp; agendar horário na HTPC; certificação para os que completarem.",
+            verde: "🟢 Manter adesão; formar multiplicadores internos; compartilhar certificados."
+        },
+        apoioPresencial: {
+            vermelho: "🔴 Diretor agenda 2 visitas por dia com roteiro; coordenador pedagógico obrigado a dar devolutivas escritas.",
+            amarelo: "🟡 Meta de 1 apoio por gestor por semana; formulário digital de devolutiva; reunir resultados.",
+            verde: "🟢 Expandir para 3 apoios/gestor; cobrir todos os professores no trimestre."
+        },
+        saresp: {
+            vermelho: "🔴 Reforço intensivo em Língua Portuguesa e Matemática; simulados quinzenais; revisão dos descritores.",
+            amarelo: "🟡 Análise de itens com menor acerto; plantão de dúvidas; uso do Tarefa SP focada.",
+            verde: "🟢 Manter simulados; expandir boas práticas para outras áreas."
+        },
+        sarespEquidade: {
+            vermelho: "🔴 Mapear alunos ‘abaixo do básico’ individualmente; contratar monitores para reforço paralelo.",
+            amarelo: "🟡 Sala de reforço no contraturno; uso do Leia SP e Redação SP para nivelamento.",
+            verde: "🟢 Acompanhar evolução dos vulneráveis; aplicar provas diagnósticas a cada 2 meses."
+        },
+        ajuste: {
+            vermelho: "📌 Contexto socioeconômico: potencializar políticas de assistência estudantil; priorizar alimentação e material.",
+            amarelo: "📌 Articular CRAS e Conselho Tutelar para apoiar famílias; criar comitê de equidade.",
+            verde: "📌 Manter programas de apoio; compartilhar estratégias com escolas similares."
+        }
+    };
+
+    function getStatus(notaAtual, pesoMaximo) {
+        let pct = notaAtual / pesoMaximo;
+        if (pct >= 0.8) return 'verde';
+        if (pct >= 0.5) return 'amarelo';
+        return 'vermelho';
+    }
+
+    // ======================== CARREGAR ESCOLAS (Firestore ou Mock) ========================
+    let escolasCache = [];
+
+    async function carregarEscolas() {
+        const select = document.getElementById("escolaSelect");
+        select.innerHTML = '<option value="">-- Carregando escolas --</option>';
+        if (USAR_MOCK) {
+            escolasCache = [
+                { id: "mock_1", nome: "EE Padre Antônio (Exemplo)", referencia_ifa: 0.92, ajuste_bonus: 0.50, ciclo_principal: "AF", vulnerabilidade: 0.6 },
+                { id: "mock_2", nome: "EE Vila Esperança", referencia_ifa: 0.90, ajuste_bonus: 0.75, ciclo_principal: "EM", vulnerabilidade: 0.8 }
+            ];
+        } else if (db && inicializado) {
+            try {
+                const snapshot = await db.collection("escolas").get();
+                escolasCache = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            } catch (err) {
+                console.error("Erro ao buscar escolas:", err);
+                select.innerHTML = '<option value="">Erro ao carregar escolas</option>';
+                return;
+            }
+        } else {
+            select.innerHTML = '<option value="">Firebase não configurado</option>';
+            return;
+        }
+
+        select.innerHTML = '<option value="">🏫 Selecione uma escola</option>';
+        escolasCache.forEach(escola => {
+            const option = document.createElement("option");
+            option.value = escola.id;
+            option.textContent = escola.nome;
+            select.appendChild(option);
+        });
+    }
+
+    // ======================== BUSCAR DADOS SEMANAIS (Firestore ou Mock) ========================
+    async function buscarDadosSemanais(escolaId) {
+        if (USAR_MOCK) {
+            // dados simulados para escola mock_1 e mock_2
+            if (escolaId === "mock_1") {
+                return {
+                    aluno_ifa: 0.85,
+                    professor_presenca: 0.92,
+                    plataformas_percentual: 0.71,   // 71% da meta
+                    pda_entregue: 0.90,
+                    multiplica_inscritos: 0.90,
+                    multiplica_tempo: 0.80,
+                    apoios_concluidos: 6,
+                    num_gestores: 3,
+                    saresp_nota_interna: 7.2,
+                    saresp_abaixo_basico_5ano: 0.30,
+                    saresp_abaixo_basico_9ano: null,
+                    ciclo_avaliado: "5ano"
+                };
+            } else {
+                return {
+                    aluno_ifa: 0.88,
+                    professor_presenca: 0.96,
+                    plataformas_percentual: 0.65,
+                    pda_entregue: 0.82,
+                    multiplica_inscritos: 0.85,
+                    multiplica_tempo: 0.70,
+                    apoios_concluidos: 5,
+                    num_gestores: 3,
+                    saresp_nota_interna: 6.5,
+                    saresp_abaixo_basico_9ano: 0.25,
+                    saresp_abaixo_basico_5ano: null,
+                    ciclo_avaliado: "9ano"
+                };
+            }
+        } else if (db && inicializado) {
+            try {
+                const query = await db.collection("indicadores_semanais")
+                    .where("escola_id", "==", escolaId)
+                    .orderBy("data_referencia", "desc")
+                    .limit(1)
+                    .get();
+                if (!query.empty) return query.docs[0].data();
+                else throw new Error("Nenhum dado semanal encontrado");
+            } catch (err) {
+                console.error(err);
+                return null;
+            }
+        }
+        return null;
+    }
+
+    // ======================== GERAR DIAGNÓSTICO COMPLETO ========================
+    async function gerarDiagnostico(escolaId) {
+        const container = document.getElementById("diagnosticoContainer");
+        container.innerHTML = '<div class="loader">📡 Gerando diagnóstico...</div>';
+
+        const escola = escolasCache.find(e => e.id === escolaId);
+        if (!escola) {
+            container.innerHTML = '<div class="mock-note">❌ Escola não encontrada.</div>';
+            return;
+        }
+
+        const dadosSemanais = await buscarDadosSemanais(escolaId);
+        if (!dadosSemanais) {
+            container.innerHTML = '<div class="mock-note">⚠️ Não existem dados semanais para esta escola. Cadastre indicadores no Firestore.</div>';
+            return;
+        }
+
+        // Referência IFA da escola (mete)
+        const referenciaIfa = escola.referencia_ifa || 0.92;
+
+        // 1. Aluno Presente
+        const ifa = dadosSemanais.aluno_ifa;
+        const notaAluno = notaAlunoPresente(ifa, referenciaIfa);
+        const statusAluno = getStatus(notaAluno, 1.5);
+        const metaAluno = referenciaIfa;
+        const projAlunoBruto = projetarValor(ifa, metaAluno);
+        const notaProjAluno = notaAlunoPresente(projAlunoBruto, referenciaIfa);
+        const deltaNotaAluno = (notaProjAluno - notaAluno).toFixed(2);
+
+        // 2. Professor Presente
+        const pctProf = dadosSemanais.professor_presenca;
+        const notaProf = notaProfessorPresente(pctProf);
+        const statusProf = getStatus(notaProf, 1.0);
+        const projProfBruto = projetarValor(pctProf, 1.0);
+        const notaProjProf = notaProfessorPresente(projProfBruto);
+
+        // 3. Plataformas
+        const pctPlat = dadosSemanais.plataformas_percentual;
+        const notaPlat = notaPlataformas(pctPlat);
+        const statusPlat = getStatus(notaPlat, 1.5);
+        const projPlatBruto = projetarValor(pctPlat, 1.0);
+        const notaProjPlat = notaPlataformas(projPlatBruto);
+
+        // 4. Formação
+        const pda = dadosSemanais.pda_entregue;
+        const multInsc = dadosSemanais.multiplica_inscritos;
+        const multTemp = dadosSemanais.multiplica_tempo;
+        const notaForm = notaFormacao(pda, multInsc, multTemp);
+        const statusForm = getStatus(notaForm, 2.0);
+        // projeção: aumentar PDA e multiplica combinado em 20% da distância
+        const metaPDA = 1.0;
+        const projPDA = projetarValor(pda, metaPDA);
+        // para multiplica, precisamos do combinado atual e meta 1.0
+        let multCombAtual = 0.3 * multInsc + 0.7 * multTemp;
+        let multCombProj = projetarValor(multCombAtual, 1.0);
+        // A nota futura depende da conversão via tabela. Simulamos
+        const notaMultProj = converteMultiplica(multCombProj);
+        const notaFormProj = ((projPDA + notaMultProj) / 2) * 2.0;
+
+        // 5. Apoio Presencial
+        const apoios = dadosSemanais.apoios_concluidos;
+        const gestores = dadosSemanais.num_gestores;
+        const notaApoio = notaApoioPresencial(apoios, gestores);
+        const statusApoio = getStatus(notaApoio, 1.0);
+        const metaApoioPorGestor = 3;
+        const apoiosPorGestorAtual = apoios / gestores;
+        const projApoiosPorGestor = projetarValor(apoiosPorGestorAtual, metaApoioPorGestor);
+        const projApoiosTotal = projApoiosPorGestor * gestores;
+        const notaApoioProj = notaApoioPresencial(projApoiosTotal, gestores);
+
+        // 6. SARESP (sem projeção semanal)
+        const notaSaresp = notaSARESP(dadosSemanais.saresp_nota_interna);
+        const statusSaresp = getStatus(notaSaresp, 2.0);
+
+        // 7. SARESP Equidade
+        let pctAbaixo = null;
+        let cicloEquidade = dadosSemanais.ciclo_avaliado || (dadosSemanais.saresp_abaixo_basico_5ano !== null ? '5ano' : '9ano');
+        if (cicloEquidade === '5ano') pctAbaixo = dadosSemanais.saresp_abaixo_basico_5ano;
+        else pctAbaixo = dadosSemanais.saresp_abaixo_basico_9ano;
+        const notaEquidade = (pctAbaixo !== null) ? notaEquidade(pctAbaixo, cicloEquidade) : 0;
+        const statusEquidade = getStatus(notaEquidade, 1.0);
+        // projeção: reduzir % abaixo básico em 20% da distância até a meta
+        let metaEquidade = (cicloEquidade === '5ano') ? 0.10 : 0.15;
+        let projPctAbaixo = null;
+        if (pctAbaixo !== null && pctAbaixo > metaEquidade) {
+            projPctAbaixo = projetarValor(pctAbaixo, metaEquidade);
+        } else {
+            projPctAbaixo = pctAbaixo;
+        }
+        const notaEquidadeProj = (projPctAbaixo !== null) ? notaEquidade(projPctAbaixo, cicloEquidade) : notaEquidade;
+
+        // 8. Ajuste Desigualdades (bônus fixo da escola)
+        const ajusteBonus = escola.ajuste_bonus || 0.5; // se não tiver, 0.5
+        const statusAjuste = getStatus(ajusteBonus, 1.0);
+        // sem projeção (contextual)
+
+        // Montar array de indicadores para HTML
+        const indicadores = [
+            { nome: "Aluno Presente", notaAtual: notaAluno, peso: 1.5, status: statusAluno, valorAtualTxt: `${(ifa*100).toFixed(1)}% IFA`, projTexto: `${(projAlunoBruto*100).toFixed(1)}% IFA → nota ${notaProjAluno.toFixed(2)} (${deltaNotaAluno>=0?'+':''}${deltaNotaAluno})`, sugestaoKey: "alunoPresente" },
+            { nome: "Professor Presente", notaAtual: notaProf, peso: 1.0, status: statusProf, valorAtualTxt: `${(pctProf*100).toFixed(1)}% das aulas`, projTexto: `${(projProfBruto*100).toFixed(1)}% → nota ${notaProjProf.toFixed(2)}`, sugestaoKey: "professorPresente" },
+            { nome: "Plataformas", notaAtual: notaPlat, peso: 1.5, status: statusPlat, valorAtualTxt: `${(pctPlat*100).toFixed(1)}% engajamento`, projTexto: `${(projPlatBruto*100).toFixed(1)}% → nota ${notaProjPlat.toFixed(2)}`, sugestaoKey: "plataformas" },
+            { nome: "Formação", notaAtual: notaForm, peso: 2.0, status: statusForm, valorAtualTxt: `PDA ${(pda*100).toFixed(0)}% / Multiplica ${(converteMultiplica(0.3*multInsc+0.7*multTemp)*100).toFixed(0)}%`, projTexto: `PDA ${(projPDA*100).toFixed(0)}% / Multiplica → nota ${notaFormProj.toFixed(2)}`, sugestaoKey: "formacao" },
+            { nome: "Apoio Presencial", notaAtual: notaApoio, peso: 1.0, status: statusApoio, valorAtualTxt: `${apoios} apoios / ${gestores} gestores (${apoiosPorGestorAtual.toFixed(1)} cada)`, projTexto: `${Math.ceil(projApoiosTotal)} apoios totais → nota ${notaApoioProj.toFixed(2)}`, sugestaoKey: "apoioPresencial" },
+            { nome: "SARESP", notaAtual: notaSaresp, peso: 2.0, status: statusSaresp, valorAtualTxt: `Nota interna ${dadosSemanais.saresp_nota_interna?.toFixed(1) || 'N/A'}`, projTexto: `(avaliação anual - acompanhar evolução)`, sugestaoKey: "saresp" },
+            { nome: "SARESP Equidade", notaAtual: notaEquidade, peso: 1.0, status: statusEquidade, valorAtualTxt: pctAbaixo !== null ? `${(pctAbaixo*100).toFixed(1)}% abaixo do básico` : 'sem dado', projTexto: pctAbaixo ? `${(projPctAbaixo*100).toFixed(1)}% → nota ${notaEquidadeProj.toFixed(2)}` : 'sem projeção', sugestaoKey: "sarespEquidade" },
+            { nome: "Ajuste Desigualdades", notaAtual: ajusteBonus, peso: 1.0, status: statusAjuste, valorAtualTxt: `Bônus ${(ajusteBonus*100).toFixed(0)}%`, projTexto: `(bônus contextual fixo)`, sugestaoKey: "ajuste" }
+        ];
+
+        // Gerar HTML
+        let html = '';
+        for (let ind of indicadores) {
+            const sugestao = sugestoesMap[ind.sugestoesKey]?.[ind.status] || "Acompanhar evolução do indicador.";
+            html += `
+                <div class="card ${ind.status}">
+                    <h3>📌 ${ind.nome} <span class="status-badge">${ind.status.toUpperCase()}</span></h3>
+                    <div class="valor-atual">📊 ${ind.valorAtualTxt}</div>
+                    <div class="nota">🎯 Nota atual: ${ind.notaAtual.toFixed(2)} / ${ind.peso}</div>
+                    <div class="projecao">🔮 Projeção próxima semana: ${ind.projTexto}</div>
+                    <div class="sugestao">💡 <strong>Sugestão:</strong> ${sugestao}</div>
+                </div>
+            `;
+        }
+        // Soma da nota atual (sem ajuste contextual, apenas pedagógica)
+        let somaPedagogica = indicadores.slice(0,7).reduce((acc, i) => acc + i.notaAtual, 0);
+        let notaFinal = somaPedagogica + ajusteBonus;
+        html += `<div style="grid-column: 1/-1; background:#e9f0f9; border-radius: 24px; padding: 16px; text-align: center; margin-top: 8px;">
+                    <strong>🏆 NOTA SUPER BI (atual): ${notaFinal.toFixed(2)} / 11</strong> (sendo ${somaPedagogica.toFixed(2)} pedagógica + bônus ${ajusteBonus.toFixed(2)})<br>
+                    Meta: atingir 10 pontos pedagógicos + bônus máximo → cada indicador deve chegar ao teto.
+                 </div>`;
+        container.innerHTML = html;
+    }
+
+    // Eventos
+    document.getElementById("escolaSelect").addEventListener("change", async (e) => {
+        const escolaId = e.target.value;
+        if (escolaId) await gerarDiagnostico(escolaId);
+    });
+    document.getElementById("btnRecarregar").addEventListener("click", () => {
+        carregarEscolas();
+    });
+
+    // Inicialização
+    carregarEscolas();
+</script>
+</body>
+</html>
